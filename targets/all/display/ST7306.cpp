@@ -119,3 +119,92 @@ OPTIMIZE_SIZE uint8_t* ST7306::FormatConvert(const uint8_t* fb, uint8_t* out, un
 
     return out;
 }
+
+OPTIMIZE_SIZE uint8_t* ST7306::FormatConvert90CW(const uint8_t* fb, uint8_t* out, unsigned w, unsigned h, unsigned fbStride, unsigned outStride)
+{
+    // number of vertical cells must be a multiple of 4
+    ASSERT(!(h & 3));
+
+    // we need to read the framebuffer window from the end
+    fb += ((w * 4) - 1) * fbStride;
+    fbStride = -fbStride;
+    // multiplier to collect the top two bits of each byte in a 32-bit word
+    // into the bottom byte of the upper 32 bits of the result
+    // i.e. ABxxxxxx CDxxxxxx EFxxxxxx GHxxxxxx -> ABCDEFGH <discard32>
+    const uint32_t mul = 1 << 8 | 1 << 14 | 1 << 20 | 1 << 26;
+
+    while (int(h) > 0)
+    {
+        const uint8_t* p = fb;
+        uint8_t* end = out + w;
+        uint8_t* next = out + outStride * 4;
+
+        while (out < end)
+        {
+            // convert 8x4 pixels (four cells) at a time
+            uint32_t i =
+                (p[fbStride * 0] << 24) |
+                (p[fbStride * 1] << 16) |
+                (p[fbStride * 2] << 8) |
+                (p[fbStride * 3] << 0);
+
+            p += fbStride * 4;
+            auto o = out++;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+        }
+
+        out = next;
+        fb++;
+        h -= 4;
+    }
+
+    return out;
+}
+
+OPTIMIZE_SIZE uint8_t* ST7306::FormatConvert90CCW(const uint8_t* fb, uint8_t* out, unsigned w, unsigned h, unsigned fbStride, unsigned outStride)
+{
+    // number of vertical cells must be a multiple of 4
+    ASSERT(!(h & 3));
+
+    // we need to read the framebuffer rows from the end
+    fb += (h >> 2) - 1;
+    // multiplier to collect the top two bits of each byte in a 32-bit word
+    // into the bottom byte of the upper 32 bits of the result
+    // i.e. ABxxxxxx CDxxxxxx EFxxxxxx GHxxxxxx -> ABCDEFGH <discard32>
+    const uint32_t mul = 1 << 8 | 1 << 14 | 1 << 20 | 1 << 26;
+
+    while (int(h) > 0)
+    {
+        // column pointers
+        const uint8_t* p = fb;
+
+        uint8_t* end = out + w;
+        uint8_t* next = out + outStride * 4;
+
+        while (out < end)
+        {
+            // convert 8x4 pixels (four cells) at a time, reversing bit order
+            uint32_t i = __RBIT(
+                (p[fbStride * 0] << 0) |
+                (p[fbStride * 1] << 8) |
+                (p[fbStride * 2] << 16) |
+                (p[fbStride * 3] << 24));
+
+            p += fbStride * 4;
+            auto o = out++;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+            *o = (uint64_t(i & 0xC0C0C0C0) * mul) >> 32; i <<= 2; o += outStride;
+        }
+
+        out = next;
+        fb--;
+        h -= 4;
+    }
+
+    return out;
+}
